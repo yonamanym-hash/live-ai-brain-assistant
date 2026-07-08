@@ -4,7 +4,9 @@ import { blink } from '@/lib/blink';
 
 interface UseTextToSpeechReturn {
   isSpeaking: boolean;
-  speak: (text: string) => Promise<void>;
+  /** Create an unlocked HTMLAudioElement. Call this synchronously inside a user-gesture handler. */
+  unlockAudio: () => HTMLAudioElement;
+  speak: (text: string, audioEl?: HTMLAudioElement) => Promise<void>;
   stopSpeaking: () => void;
   isSupported: boolean;
 }
@@ -14,7 +16,13 @@ export function useTextToSpeech(): UseTextToSpeechReturn {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const isSupported = Platform.OS === 'web' && typeof Audio !== 'undefined';
 
-  const speak = useCallback(async (text: string) => {
+  const unlockAudio = useCallback((): HTMLAudioElement => {
+    const audio = new Audio();
+    audio.play().catch(() => {});
+    return audio;
+  }, []);
+
+  const speak = useCallback(async (text: string, externalAudio?: HTMLAudioElement) => {
     if (!isSupported || !text.trim()) return;
 
     // Stop any current speech
@@ -26,8 +34,11 @@ export function useTextToSpeech(): UseTextToSpeechReturn {
     setIsSpeaking(true);
 
     try {
-      const audio = new Audio();
-      audio.play().catch(() => {});
+      const audio = externalAudio || new Audio();
+      // If we didn't get a pre-unlocked audio, unlock it now
+      if (!externalAudio) {
+        audio.play().catch(() => {});
+      }
 
       const { url } = await blink.ai.generateSpeech({
         text: text.trim(),
@@ -38,6 +49,7 @@ export function useTextToSpeech(): UseTextToSpeechReturn {
       audio.src = url;
       audioRef.current = audio;
 
+      // If audio already has a src (it was unlocked before), trigger playback
       await new Promise<void>((resolve, reject) => {
         audio.onended = () => {
           setIsSpeaking(false);
@@ -68,6 +80,7 @@ export function useTextToSpeech(): UseTextToSpeechReturn {
 
   return {
     isSpeaking,
+    unlockAudio,
     speak,
     stopSpeaking,
     isSupported,

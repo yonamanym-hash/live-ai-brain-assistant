@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Platform } from 'react-native';
 import { YStack, XStack, Button, Input, Paragraph, SizableText, Spinner, toast } from '@blinkdotnew/mobile-ui';
-import { Mic, MicOff, Brain, Volume2, VolumeX, LogIn, LogOut } from '@tamagui/lucide-icons';
+import { Mic, Brain, Volume2, VolumeX, LogIn, LogOut } from '@blinkdotnew/mobile-ui';
 import { blink } from '@/lib/blink';
 import Robot3DBrain from '@/components/Robot3DBrain';
 import { useVoiceRecognition } from '@/hooks/useVoiceRecognition';
@@ -30,8 +30,9 @@ export default function BrainScreen() {
   // Hooks
   const { isListening, transcript, startListening, stopListening, isSupported: voiceSupported, error: voiceError } = useVoiceRecognition();
   const { isThinking, streamingText, sendMessage, cancelResponse } = useAIChat();
-  const { isSpeaking, speak, stopSpeaking, isSupported: ttsSupported } = useTextToSpeech();
+  const { isSpeaking, unlockAudio, speak, stopSpeaking, isSupported: ttsSupported } = useTextToSpeech();
   const processingRef = useRef(false);
+  const unlockedAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Auth listener
   useEffect(() => {
@@ -105,14 +106,22 @@ export default function BrainScreen() {
     if (isListening) return;
 
     processingRef.current = true;
+
+    // Unlock audio during this user gesture so TTS playback works later
+    if (Platform.OS === 'web') {
+      unlockedAudioRef.current = unlockAudio();
+    }
+
     setCallActive(true);
     startListening();
-  }, [user, isListening, startListening]);
+  }, [user, isListening, startListening, unlockAudio]);
 
   // Stop listening and process
   const handleMicRelease = useCallback(async () => {
-    if (!isListening) return;
-    processingRef.current = true;
+    if (!isListening) {
+      processingRef.current = false;
+      return;
+    }
 
     try {
       const finalText = await stopListening();
@@ -121,13 +130,14 @@ export default function BrainScreen() {
       if (finalText.trim()) {
         const response = await sendMessage(finalText);
         if (response && !muted) {
-          await speak(response);
+          await speak(response, unlockedAudioRef.current ?? undefined);
         }
       }
     } catch (e) {
       console.error('Processing error:', e);
     } finally {
       processingRef.current = false;
+      unlockedAudioRef.current = null;
     }
   }, [isListening, stopListening, sendMessage, speak, muted]);
 
@@ -345,7 +355,7 @@ export default function BrainScreen() {
           icon={
             isListening
               ? <Mic size={28} color="#fff" />
-              : <MicOff size={28} color="#fff" />
+              : <Mic size={28} color="#fff" />
           }
         />
 

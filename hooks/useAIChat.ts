@@ -65,6 +65,7 @@ export function useAIChat() {
           maxTokens: 300,
           temperature: 0.9,
           model: 'google/gemini-3-flash',
+          signal: abortController.signal,
         },
         (chunk: string) => {
           fullResponse += chunk;
